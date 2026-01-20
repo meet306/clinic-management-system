@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+    <meta charset="utf-8">
+    <title>Lab Report</title>
+    <style>
+        body {
+            font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+            padding: 40px;
+            color: #333;
+            line-height: 1.4;
+        }
+
+        /* Header Section */
+        .header {
+            border-bottom: 3px solid #0056b3;
+            padding-bottom: 20px;
+            margin-bottom: 30px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .clinic-logo {
+            font-size: 32px;
+            font-weight: bold;
+            color: #0056b3;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+
+        .clinic-info {
+            text-align: left;
+        }
+
+        .clinic-info p {
+            margin: 5px 0 0;
+            color: #666;
+            font-size: 13px;
+            max-width: 300px;
+        }
+
+        .report-meta {
+            text-align: right;
+        }
+
+        .report-meta h2 {
+            margin: 0;
+            font-size: 20px;
+            color: #444;
+            text-transform: uppercase;
+            letter-spacing: 2px;
+        }
+
+        .report-meta .meta-row {
+            margin-top: 8px;
+            font-size: 13px;
+        }
+
+        .report-meta span.label {
+            font-weight: bold;
+            color: #666;
+            margin-right: 5px;
+        }
+
+        /* Patient Details Grid */
+        .patient-box {
+            background-color: #f8f9fa;
+            border: 1px solid #e9ecef;
+            border-radius: 6px;
+            padding: 20px;
+            margin-bottom: 30px;
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 15px;
+        }
+
+        .info-row {
+            display: flex;
+            border-bottom: 1px dashed #ddd;
+            padding-bottom: 5px;
+        }
+
+        .info-row:last-child {
+            border-bottom: none;
+        }
+
+        .info-label {
+            width: 120px;
+            font-weight: bold;
+            color: #555;
+            font-size: 13px;
+        }
+
+        .info-value {
+            flex: 1;
+            font-weight: 500;
+            font-size: 14px;
+            color: #000;
+        }
+
+        /* Test Result Section */
+        .section-header {
+            background: #0056b3;
+            color: white;
+            padding: 8px 15px;
+            font-size: 14px;
+            font-weight: bold;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            margin-bottom: 20px;
+            border-radius: 4px;
+        }
+
+        .test-name-large {
+            font-size: 20px;
+            font-weight: bold;
+            color: #2c3e50;
+            margin-bottom: 10px;
+            padding-bottom: 10px;
+            border-bottom: 1px solid #eee;
+        }
+
+        .result-container {
+            margin-bottom: 40px;
+        }
+
+        .findings-box {
+            padding: 15px;
+            border-left: 4px solid #0056b3;
+            background: #fbfbfb;
+            min-height: 150px;
+        }
+
+        .findings-content {
+            white-space: pre-wrap;
+            font-family: 'Courier New', Courier, monospace;
+            font-size: 14px;
+        }
+
+        .summary-badge {
+            display: inline-block;
+            margin-top: 15px;
+            padding: 6px 12px;
+            border-radius: 4px;
+            font-weight: bold;
+            font-size: 14px;
+            text-transform: uppercase;
+        }
+
+        .status-normal {
+            background: #d4edda;
+            color: #155724;
+            border: 1px solid #c3e6cb;
+        }
+
+        .status-high {
+            background: #f8d7da;
+            color: #721c24;
+            border: 1px solid #f5c6cb;
+        }
+
+        .status-pending {
+            background: #ffeeba;
+            color: #856404;
+            border: 1px solid #ffeeba;
+        }
+
+        /* Footer */
+        .footer {
+            margin-top: 80px;
+            border-top: 2px solid #eee;
+            padding-top: 30px;
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-end;
+        }
+
+        .disclaimer {
+            font-size: 10px;
+            color: #999;
+            max-width: 60%;
+            text-align: justify;
+        }
+
+        .signature {
+            text-align: center;
+            width: 200px;
+        }
+
+        .signature-line {
+            border-bottom: 1px solid #333;
+            margin-bottom: 5px;
+            height: 40px;
+            /* Space for image if needed */
+        }
+
+        .signature-text {
+            font-size: 12px;
+            font-weight: bold;
+        }
+
+        .signature-sub {
+            font-size: 10px;
+            color: #666;
+        }
+
+        .watermark {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%) rotate(-45deg);
+            font-size: 100px;
+            color: rgba(0, 0, 0, 0.03);
+            z-index: -1;
+            font-weight: bold;
+            pointer-events: none;
+        }
+    </style>
+</head>
+
+<body>
+    <div class="watermark">CONFIDENTIAL</div>
+
+    <div class="header">
+        <div class="clinic-info">
+            <div class="clinic-logo">{{clinic.name}}</div>
+            <p>{{clinic.address}}</p>
+        </div>
+        <div class="report-meta">
+            <h2>Medical Report</h2>
+            <div class="meta-row"><span class="label">Report ID:</span> #{{reportId}}</div>
+            <div class="meta-row"><span class="label">Date:</span> {{date}}</div>
+        </div>
+    </div>
+
+    <div class="patient-box">
+        <div class="info-column">
+            <div class="info-row">
+                <span class="info-label">Patient Name:</span>
+                <span class="info-value">{{patient.name}}</span>
+            </div>
+            <div class="info-row" style="margin-top: 10px;">
+                <span class="info-label">Patient ID:</span>
+                <span class="info-value">{{patient.id}}</span>
+            </div>
+        </div>
+        <div class="info-column">
+            <div class="info-row">
+                <span class="info-label">Gender / Age:</span>
+                <span class="info-value">N/A</span> <!-- Placeholder as we don't have age/gender in current schema -->
+            </div>
+            <div class="info-row" style="margin-top: 10px;">
+                <span class="info-label">Contact:</span>
+                <span class="info-value">{{patient.phone}} / {{patient.email}}</span>
+            </div>
+        </div>
+    </div>
+
+    <div class="section-header">Laboratory Investigation Result</div>
+
+    <div class="result-container">
+        <div class="test-name-large">{{testName}}</div>
+
+        <p style="font-size: 13px; color: #666; margin-bottom: 10px;">Test Findings / Observation:</p>
+
+        <div class="findings-box">
+            <div class="findings-content">{{findings}}</div>
+        </div>
+
+        <div style="margin-top: 10px;">
+            <span style="font-weight: bold; font-size: 14px; margin-right: 10px;">Impression:</span>
+            <span class="summary-badge status-{{statusClass}}">{{resultSummary}}</span>
+        </div>
+    </div>
+
+    <div class="footer">
+        <div class="disclaimer">
+            <strong>Disclaimer:</strong> This report is electronically generated and is strictly for medical info
+            purposes.
+            Clinical correlation is suggested. This is not a final diagnosis. Errors and omissions excepted.
+            <br>Generated by MediFlow Clinic Management System.
+        </div>
+
+        <div class="signature">
+            <div class="signature-line"></div>
+            <div class="signature-text">Authorized Signatory</div>
+            <div class="signature-sub">Lab Technologist / Pathologist</div>
+        </div>
+    </div>
+</body>
+
+</html>

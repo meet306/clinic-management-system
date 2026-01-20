@@ -1,0 +1,221 @@
+const LabTest = require('../models/LabTest');
+const TestReport = require('../models/TestReport');
+const Clinic = require('../models/Clinic');
+const Patient = require('../models/Patient');
+
+// Helper to get clinic ID from authenticated user
+const getClinicId = async (keycloakId) => {
+    const clinic = await Clinic.findOne({ keycloakId });
+    return clinic ? clinic._id : null;
+};
+
+// --- Lab Test Catalog Management ---
+
+// Create a new lab test
+exports.createTest = async (req, res) => {
+    try {
+        const { name, code, category, price, description } = req.body;
+        const clinicId = await getClinicId(req.user.sub);
+
+        if (!clinicId) {
+            return res.status(404).json({ error: 'Clinic profile not found' });
+        }
+
+        const newTest = new LabTest({
+            name,
+            code,
+            category,
+            price,
+            description,
+            clinicId
+        });
+
+        await newTest.save();
+        res.status(201).json(newTest);
+    } catch (error) {
+        if (error.code === 11000) {
+            return res.status(400).json({ error: 'Test code already exists for this clinic' });
+        }
+        res.status(500).json({ error: 'Failed to create lab test', details: error.message });
+    }
+};
+
+// Get all tests for the logged-in clinic
+exports.getTests = async (req, res) => {
+    try {
+        const clinicId = await getClinicId(req.user.sub);
+        if (!clinicId) return res.status(404).json({ error: 'Clinic profile not found' });
+
+        const tests = await LabTest.find({ clinicId }).sort({ name: 1 });
+        res.json(tests);
+    } catch (error) {
+        res.status(500).json({ error: 'Failed to fetch lab tests', details: error.message });
+    }
+};
+
+// Delete a test
+exports.deleteTest = async (req, res) => {
+    try {
+        const { id } = req.params;
+        const clinicId = await getClinicId(req.user.sub);
+        if (!clinicId) return res.status(404).json({ error: 'Clinic profile not found' });
+
+        const deletedTest = await LabTest.findOneAndDelete({ _id: id, clinicId });
+
+        if (!deletedTest) {
+            return res.status(404).json({ error: "Test not found or unauthorized" });
+        }
+        res.json({ message: "Test deleted successfully" });
+    } catch (error) {
+        res.status(500).json({ error: "Failed to delete test", details: error.message });
+    }
+};
+
+
+// --- Patient Report Management ---
+
+// Create a report for a patient
+// Create a report for a patient
+// Create a report for a patient
+exports.createReport = async (req, res) => {
+    try {
+        const { patientId, testId, resultSummary, findings, visitId, doctorId } = req.body;
+        const clinicId = await getClinicId(req.user.sub);
+
+        if (!clinicId) return res.status(404).json({ error: 'Clinic profile not found' });
+
+        const labTest = await LabTest.findOne({ _id: testId, clinicId });
+        if (!labTest) {
+            return res.status(404).json({ error: 'Lab test not found' });
+        }
+
+        const reportData = {
+            patientId,
+            clinicId,
+            doctorId,
+            testId,
+            testName: labTest.name,
+            visitId,
+            resultSummary,
+            findings: findings || 'See attached report',
+            price: labTest.price,
+            paymentStatus: 'Pending',
+            status: 'Completed'
+        };
+
+        if (req.file) {
+            reportData.fileUrl = req.file.path; // Save local path
+        }
+
+        const newReport = new TestReport(reportData);
+        await newReport.save();
+        res.status(201).json(newReport);
+    } catch (error) {
+        res.status(500).json({ error: 'Failed to create test report', details: error.message });
+    }
+};
+
+// Get reports for a specific patient (Clinic View)
+exports.getClinicPatientReports = async (req, res) => {
+    try {
+        const { patientId } = req.params;
+        const clinicId = await getClinicId(req.user.sub);
+        if (!clinicId) return res.status(404).json({ error: 'Clinic profile not found' });
+
+        const reports = await TestReport.find({ patientId, clinicId }).sort({ reportDate: -1 });
+        res.json(reports);
+    } catch (error) {
+        res.status(500).json({ error: 'Failed to fetch patient reports', details: error.message });
+    }
+};
+
+// Get my reports (Patient View)
+exports.getMyReports = async (req, res) => {
+    try {
+        // req.user.sub is the Keycloak ID from the token
+        const patient = await Patient.findOne({ keycloakId: req.user.sub });
+
+        if (!patient) {
+            return res.status(404).json({ error: 'Patient profile not found' });
+        }
+
+        const reports = await TestReport.find({ patientId: patient._id }).sort({ reportDate: -1 }).populate('clinicId', 'name');
+        res.json(reports);
+    } catch (error) {
+        res.status(500).json({ error: 'Failed to fetch your reports', details: error.message });
+    }
+};
+
+// Get all reports generated by the logged-in clinic
+exports.getClinicReports = async (req, res) => {
+    try {
+        const clinicId = await getClinicId(req.user.sub);
+        if (!clinicId) return res.status(404).json({ error: 'Clinic profile not found' });
+
+        const reports = await TestReport.find({ clinicId })
+            .sort({ reportDate: -1 })
+            .populate('patientId', 'name email phone');
+
+        res.json(reports);
+    } catch (error) {
+        res.status(500).json({ error: 'Failed to fetch clinic reports', details: error.message });
+    }
+};
+
+const { generatePdfBuffer } = require('../utils/pdfGenerator');
+
+// Download Report PDF
+exports.downloadReportPdf = async (req, res) => {
+    try {
+        const { id } = req.params;
+        const report = await TestReport.findById(id).populate('patientId clinicId');
+
+        if (!report) {
+            return res.status(404).json({ error: 'Report not found' });
+        }
+
+        // If a manual file was uploaded, download that instead of generating PDF
+        if (report.fileUrl) {
+            const path = require('path');
+            const fs = require('fs');
+            // Resolve absolute path if stored as relative
+            const filePath = path.resolve(report.fileUrl);
+
+            if (fs.existsSync(filePath)) {
+                return res.download(filePath, `report_${report._id}.pdf`);
+            } else {
+                console.warn(`File not found at ${filePath}, falling back to generated PDF`);
+            }
+        }
+
+        const data = {
+            clinic: {
+                name: report.clinicId.name,
+                address: report.clinicId.address || 'Address not listed'
+            },
+            patient: {
+                name: report.patientId.name,
+                id: report.patientId._id.toString().slice(-6).toUpperCase(),
+                email: report.patientId.email || 'N/A',
+                phone: report.patientId.phone || 'N/A'
+            },
+            reportId: report._id.toString().slice(-6).toUpperCase(),
+            date: new Date(report.reportDate).toLocaleDateString(),
+            testName: report.testName,
+            resultSummary: report.resultSummary,
+            findings: report.findings,
+            statusClass: report.resultSummary.toLowerCase().includes('normal') ? 'normal' :
+                report.resultSummary.toLowerCase().includes('high') ? 'high' : 'pending'
+        };
+
+        const pdfBuffer = await generatePdfBuffer('report', data);
+
+        res.set('Content-Type', 'application/pdf');
+        res.set('Content-Disposition', `attachment; filename=report_${data.reportId}.pdf`);
+        res.send(pdfBuffer);
+
+    } catch (error) {
+        console.error("PDF Gen Error:", error);
+        res.status(500).json({ error: 'Failed to generate PDF', details: error.message });
+    }
+};

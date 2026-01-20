@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Invoice - {{invoiceNumber}}</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Arial', sans-serif;
+            padding: 40px;
+            color: #333;
+        }
+
+        .header {
+            text-align: center;
+            margin-bottom: 40px;
+            border-bottom: 3px solid #3b82f6;
+            padding-bottom: 20px;
+        }
+
+        .header h1 {
+            color: #3b82f6;
+            font-size: 32px;
+            margin-bottom: 10px;
+        }
+
+        .header p {
+            color: #666;
+            font-size: 14px;
+        }
+
+        .invoice-details {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 40px;
+        }
+
+        .invoice-info,
+        .patient-info {
+            width: 48%;
+        }
+
+        .invoice-info h3,
+        .patient-info h3 {
+            color: #3b82f6;
+            margin-bottom: 10px;
+            font-size: 16px;
+        }
+
+        .invoice-info p,
+        .patient-info p {
+            margin: 5px 0;
+            font-size: 14px;
+        }
+
+        .clinic-info {
+            margin-bottom: 30px;
+            padding: 15px;
+            background: #f0f9ff;
+            border-left: 4px solid #3b82f6;
+        }
+
+        .clinic-info h3 {
+            color: #3b82f6;
+            margin-bottom: 8px;
+        }
+
+        .clinic-info p {
+            font-size: 14px;
+            color: #666;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-bottom: 30px;
+        }
+
+        thead {
+            background: #3b82f6;
+            color: white;
+        }
+
+        th,
+        td {
+            padding: 12px;
+            text-align: left;
+            border-bottom: 1px solid #e2e8f0;
+        }
+
+        th {
+            font-weight: 600;
+        }
+
+        tbody tr:hover {
+            background: #f8fafc;
+        }
+
+        .total-section {
+            text-align: right;
+            margin-top: 20px;
+        }
+
+        .total-row {
+            display: flex;
+            justify-content: flex-end;
+            margin: 10px 0;
+            font-size: 16px;
+        }
+
+        .total-row.grand-total {
+            font-size: 20px;
+            font-weight: bold;
+            color: #3b82f6;
+            border-top: 2px solid #3b82f6;
+            padding-top: 10px;
+        }
+
+        .total-label {
+            margin-right: 20px;
+            min-width: 150px;
+        }
+
+        .total-amount {
+            min-width: 120px;
+            text-align: right;
+        }
+
+        .footer {
+            margin-top: 50px;
+            text-align: center;
+            color: #666;
+            font-size: 12px;
+            border-top: 1px solid #e2e8f0;
+            padding-top: 20px;
+        }
+
+        .footer p {
+            margin: 5px 0;
+        }
+    </style>
+</head>
+
+<body>
+    <div class="header">
+        <h1>INVOICE</h1>
+        <p>MediFlow Healthcare System</p>
+    </div>
+
+    <div class="invoice-details">
+        <div class="invoice-info">
+            <h3>Invoice Details</h3>
+            <p><strong>Invoice Number:</strong> {{invoiceNumber}}</p>
+            <p><strong>Date:</strong> {{date}}</p>
+            <p><strong>Status:</strong> PAID</p>
+        </div>
+
+        <div class="patient-info">
+            <h3>Patient Information</h3>
+            <p><strong>Name:</strong> {{patient.name}}</p>
+            <p><strong>Email:</strong> {{patient.email}}</p>
+        </div>
+    </div>
+
+    <div class="clinic-info">
+        <h3>{{clinic.name}}</h3>
+        <p>{{clinic.address}}</p>
+    </div>
+
+    <table>
+        <thead>
+            <tr>
+                <th>Description</th>
+                <th style="text-align: right;">Amount</th>
+            </tr>
+        </thead>
+        <tbody>
+            {{#each items}}
+            <tr>
+                <td>
+                    <strong>{{this.description}}</strong>
+                    {{#if this.subDescription}}
+                    <br><small style="color: #666;">{{this.subDescription}}</small>
+                    {{/if}}
+                </td>
+                <td style="text-align: right;">₹{{this.amount}}</td>
+            </tr>
+            {{/each}}
+        </tbody>
+    </table>
+
+    <div class="total-section">
+        <div class="total-row grand-total">
+            <span class="total-label">Total Amount:</span>
+            <span class="total-amount">₹{{totalAmount}}</span>
+        </div>
+    </div>
+
+    <div class="footer">
+        <p><strong>Thank you for choosing MediFlow!</strong></p>
+        <p>This is a computer-generated invoice and does not require a signature.</p>
+        <p>For any queries, please contact us at support@mediflow.com</p>
+    </div>
+</body>
+
+</html>
