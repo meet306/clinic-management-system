@@ -1,5 +1,6 @@
 const Inventory = require('../models/Inventory');
 const Clinic = require('../models/Clinic'); // Import Clinic model
+const { getOrSetCache, invalidateCache } = require('../utils/cache');
 
 // Helper to get clinic ID from authenticated user
 const getClinicId = async (keycloakId) => {
@@ -13,26 +14,28 @@ exports.getInventory = async (req, res) => {
         const clinic = await getClinicId(req.user.sub);
         if (!clinic) return res.status(404).json({ message: 'Clinic profile not found' });
 
-        const items = await Inventory.find({ clinic }).sort({ createdAt: -1 });
+        const items = await getOrSetCache(`inventory:${clinic}`, async () => {
+            const rawItems = await Inventory.find({ clinic }).sort({ createdAt: -1 });
 
-        // Process items to add status flags dynamically
-        const processedItems = items.map(item => {
-            const itemObj = item.toObject();
+            // Process items to add status flags dynamically
+            return rawItems.map(item => {
+                const itemObj = item.toObject ? item.toObject() : item;
 
-            const isLowStock = item.quantity <= item.lowStockThreshold;
+                const isLowStock = item.quantity <= item.lowStockThreshold;
 
-            let isExpiringSoon = false;
-            if (item.expiryDate) {
-                const today = new Date();
-                const expiry = new Date(item.expiryDate);
-                const daysToExpiry = Math.ceil((expiry - today) / (1000 * 60 * 60 * 24));
-                isExpiringSoon = daysToExpiry <= 30 && daysToExpiry > 0; // Warn if expiring within 30 days
-            }
+                let isExpiringSoon = false;
+                if (item.expiryDate) {
+                    const today = new Date();
+                    const expiry = new Date(item.expiryDate);
+                    const daysToExpiry = Math.ceil((expiry - today) / (1000 * 60 * 60 * 24));
+                    isExpiringSoon = daysToExpiry <= 30 && daysToExpiry > 0; // Warn if expiring within 30 days
+                }
 
-            return { ...itemObj, isLowStock, isExpiringSoon };
-        });
+                return { ...itemObj, isLowStock, isExpiringSoon };
+            });
+        }, 600); // 10 mins cache
 
-        res.json(processedItems);
+        res.json(items);
     } catch (error) {
         console.error('Error fetching inventory:', error);
         res.status(500).json({ message: 'Server error fetching inventory' });
@@ -60,6 +63,7 @@ exports.addItem = async (req, res) => {
         });
 
         const savedItem = await newItem.save();
+        await invalidateCache(`inventory:${clinic}`);
         res.status(201).json(savedItem);
     } catch (error) {
         console.error('Error adding inventory item:', error);
@@ -85,6 +89,7 @@ exports.updateItem = async (req, res) => {
         });
 
         const updatedItem = await item.save();
+        await invalidateCache(`inventory:${clinic}`);
         res.json(updatedItem);
     } catch (error) {
         console.error('Error updating inventory item:', error);
@@ -104,6 +109,7 @@ exports.deleteItem = async (req, res) => {
             return res.status(404).json({ message: 'Item not found' });
         }
 
+        await invalidateCache(`inventory:${clinic}`);
         res.json({ message: 'Item deleted successfully' });
     } catch (error) {
         console.error('Error deleting inventory item:', error);
@@ -130,6 +136,7 @@ exports.dispenseItem = async (req, res) => {
 
         item.quantity -= quantityDecor;
         const updatedItem = await item.save();
+        await invalidateCache(`inventory:${clinic}`);
 
         res.json(updatedItem);
     } catch (error) {

@@ -1,88 +1,18 @@
-const Clinic = require('../models/Clinic');
-const Patient = require('../models/Patient');
-const Visit = require('../models/Visit');
 const { faker } = require('@faker-js/faker');
-
-// @desc    Get system statistics
-// @route   GET /api/admin/stats
-// @access  Private/Admin
-const Appointment = require('../models/Appointment');
-const Payment = require('../models/Payment');
+const Clinic = require('../models/Clinic');
+const adminService = require('../services/adminService');
+const { getOrSetCache, invalidateCache } = require('../utils/cache');
 
 // @desc    Get system statistics
 // @route   GET /api/admin/stats
 // @access  Private/Admin
 const getSystemStats = async (req, res) => {
     try {
-        const totalClinics = await Clinic.countDocuments();
-        const totalPatients = await Patient.countDocuments();
-        const totalVisits = await Visit.countDocuments();
-        const totalAppointments = await Appointment.countDocuments();
+        const stats = await getOrSetCache('admin:stats', async () => {
+            return await adminService.getSystemStats();
+        }, 600); // 10 minutes cache
 
-        // 1. Total System Revenue
-        const revenueAgg = await Payment.aggregate([
-            { $match: { status: { $in: ['captured', 'paid'] } } }, // Include both capture statuses
-            { $group: { _id: null, total: { $sum: "$amount" } } }
-        ]);
-        const totalRevenue = revenueAgg.length > 0 ? revenueAgg[0].total : 0;
-
-        // 2. Appointment Trends (Last 7 Days)
-        const sevenDaysAgo = new Date();
-        sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7);
-        sevenDaysAgo.setHours(0, 0, 0, 0);
-
-        const appointmentTrend = await Appointment.aggregate([
-            { $match: { date: { $gte: sevenDaysAgo } } },
-            {
-                $group: {
-                    _id: { $dateToString: { format: "%Y-%m-%d", date: "$date" } },
-                    count: { $sum: 1 },
-                    revenue: { $sum: "$billAmount" } // Hypothetical potential revenue
-                }
-            },
-            { $sort: { "_id": 1 } }
-        ]);
-
-        // 3. Appointments by Status
-        const statusDist = await Appointment.aggregate([
-            { $group: { _id: "$status", count: { $sum: 1 } } }
-        ]);
-        const appointmentStatus = {
-            confirmed: statusDist.find(s => s._id === 'confirmed')?.count || 0,
-            cancelled: statusDist.find(s => s._id === 'cancelled')?.count || 0,
-            pending: statusDist.find(s => s._id === 'pending')?.count || 0
-        };
-
-        // 4. Global traffic analysis (last 14 days) - Keeping existing logic
-        const twoWeeksAgo = new Date();
-        twoWeeksAgo.setDate(twoWeeksAgo.getDate() - 14);
-
-        const globalTraffic = await Visit.aggregate([
-            { $match: { date: { $gte: twoWeeksAgo } } },
-            { $group: { _id: { $dateToString: { format: "%Y-%m-%d", date: "$date" } }, count: { $sum: 1 } } },
-            { $sort: { "_id": 1 } }
-        ]);
-
-        // 5. Recent Activity Feed
-        const recentClinics = await Clinic.find().sort({ createdAt: -1 }).limit(5);
-        const recentAppts = await Appointment.find().populate('clinic', 'name').sort({ createdAt: -1 }).limit(5);
-
-        const recentActivity = [
-            ...recentClinics.map(c => ({ title: 'New Clinic Registered', desc: `${c.name} joined the platform.`, time: c.createdAt, type: 'clinic' })),
-            ...recentAppts.map(a => ({ title: 'New Appointment', desc: `Booking at ${a.clinic?.name || 'Unknown Clinic'}`, time: a.createdAt, type: 'appt' }))
-        ].sort((a, b) => new Date(b.time) - new Date(a.time)).slice(0, 5);
-
-        res.json({
-            totalClinics,
-            totalPatients,
-            totalVisits,
-            totalAppointments,
-            totalRevenue,
-            appointmentTrend,
-            appointmentStatus,
-            globalTraffic,
-            recentActivity
-        });
+        res.json(stats);
     } catch (error) {
         res.status(500).json({ message: error.message });
     }
@@ -163,6 +93,9 @@ const createClinic = async (req, res) => {
             isVerified: isVerified || false
         });
 
+        // Invalidate Admin Cache
+        await invalidateCache('admin:stats');
+
         res.status(201).json(clinic);
     } catch (error) {
         console.error("Error creating clinic:", error);
@@ -240,6 +173,10 @@ const deleteClinic = async (req, res) => {
             clinic.deletedAt = new Date();
             await clinic.save();
 
+            // Invalidate Caches
+            await invalidateCache('admin:stats');
+            await invalidateCache('admin:history');
+
             res.json({ message: 'Clinic archived and access revoked.' });
         } else {
             res.status(404).json({ message: 'Clinic not found' });
@@ -255,98 +192,110 @@ const deleteClinic = async (req, res) => {
 const getClinicHistory = async (req, res) => {
     try {
         const { search, sortBy } = req.query;
-        const thirtyDaysAgo = new Date();
-        thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
 
-        let matchQuery = {
-            $or: [
-                { createdAt: { $gte: thirtyDaysAgo } },
-                { deletedAt: { $gte: thirtyDaysAgo } },
-                { isDeleted: true }
-            ]
-        };
-
-        if (search) {
-            matchQuery.$and = [
-                {
-                    $or: [
-                        { name: { $regex: search, $options: 'i' } },
-                        { email: { $regex: search, $options: 'i' } }
-                    ]
-                }
-            ];
+        // Caching history with search/sort is tricky, but let's cache the default view
+        if (!search && !sortBy) {
+            const cachedHistory = await getOrSetCache('admin:history', async () => {
+                return await fetchHistoryFromDB(null, null);
+            }, 300);
+            return res.json(cachedHistory);
         }
 
-        let sortQuery = { createdAt: -1 };
-        if (sortBy) {
-            if (sortBy === 'name') sortQuery = { name: 1 };
-            else if (sortBy === 'patients') sortQuery = { totalPatients: -1 };
-            else if (sortBy === 'appointments') sortQuery = { totalAppointments: -1 };
-            else if (sortBy === 'revenue') sortQuery = { totalRevenue: -1 };
-            else if (sortBy === 'deletedAt') sortQuery = { deletedAt: -1 };
-        }
-
-        // Use aggregation to fetch clinics and compute stats in one go
-        const history = await Clinic.aggregate([
-            { $match: matchQuery },
-            {
-                $lookup: {
-                    from: 'patients',
-                    localField: '_id',
-                    foreignField: 'clinics',
-                    as: 'patients'
-                }
-            },
-            {
-                $lookup: {
-                    from: 'appointments',
-                    localField: '_id',
-                    foreignField: 'clinic',
-                    as: 'appointments'
-                }
-            },
-            {
-                $lookup: {
-                    from: 'payments',
-                    localField: '_id',
-                    foreignField: 'clinic',
-                    as: 'payments'
-                }
-            },
-            {
-                $project: {
-                    name: 1,
-                    email: 1,
-                    specialization: 1,
-                    isDeleted: 1,
-                    createdAt: 1,
-                    deletedAt: 1,
-                    totalPatients: { $size: '$patients' },
-                    totalAppointments: { $size: '$appointments' },
-                    totalRevenue: {
-                        $sum: {
-                            $map: {
-                                input: {
-                                    $filter: {
-                                        input: '$payments',
-                                        as: 'p',
-                                        cond: { $in: ['$$p.status', ['captured', 'paid']] }
-                                    }
-                                },
-                                as: 'p',
-                                in: '$$p.amount'
-                            }
-                        }
-                    }
-                }
-            },
-            { $sort: sortQuery }
-        ]);
-
+        const history = await fetchHistoryFromDB(search, sortBy);
         res.json(history);
     } catch (error) {
         res.status(500).json({ message: error.message });
     }
+};
+
+const fetchHistoryFromDB = async (search, sortBy) => {
+    const thirtyDaysAgo = new Date();
+    thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
+
+    let matchQuery = {
+        $or: [
+            { createdAt: { $gte: thirtyDaysAgo } },
+            { deletedAt: { $gte: thirtyDaysAgo } },
+            { isDeleted: true }
+        ]
+    };
+
+    if (search) {
+        matchQuery.$and = [
+            {
+                $or: [
+                    { name: { $regex: search, $options: 'i' } },
+                    { email: { $regex: search, $options: 'i' } }
+                ]
+            }
+        ];
+    }
+
+    let sortQuery = { createdAt: -1 };
+    if (sortBy) {
+        if (sortBy === 'name') sortQuery = { name: 1 };
+        else if (sortBy === 'patients') sortQuery = { totalPatients: -1 };
+        else if (sortBy === 'appointments') sortQuery = { totalAppointments: -1 };
+        else if (sortBy === 'revenue') sortQuery = { totalRevenue: -1 };
+        else if (sortBy === 'deletedAt') sortQuery = { deletedAt: -1 };
+    }
+
+    const history = await Clinic.aggregate([
+        { $match: matchQuery },
+        {
+            $lookup: {
+                from: 'patients',
+                localField: '_id',
+                foreignField: 'clinics',
+                as: 'patients'
+            }
+        },
+        {
+            $lookup: {
+                from: 'appointments',
+                localField: '_id',
+                foreignField: 'clinic',
+                as: 'appointments'
+            }
+        },
+        {
+            $lookup: {
+                from: 'payments',
+                localField: '_id',
+                foreignField: 'clinic',
+                as: 'payments'
+            }
+        },
+        {
+            $project: {
+                name: 1,
+                email: 1,
+                specialization: 1,
+                isDeleted: 1,
+                createdAt: 1,
+                deletedAt: 1,
+                totalPatients: { $size: '$patients' },
+                totalAppointments: { $size: '$appointments' },
+                totalRevenue: {
+                    $sum: {
+                        $map: {
+                            input: {
+                                $filter: {
+                                    input: '$payments',
+                                    as: 'p',
+                                    cond: { $in: ['$$p.status', ['captured', 'paid']] }
+                                }
+                            },
+                            as: 'p',
+                            in: '$$p.amount'
+                        }
+                    }
+                }
+            }
+        },
+        { $sort: sortQuery }
+    ]);
+    return history;
 };
 
 // @desc    Update a clinic
@@ -444,6 +393,9 @@ const seedClinic = async (req, res) => {
             rating: faker.number.float({ min: 3, max: 5, multipleOf: 0.1 }),
             isVerified: Math.random() > 0.5
         });
+
+        // Invalidate Admin Cache
+        await invalidateCache('admin:stats');
 
         res.status(201).json(clinic);
     } catch (error) {

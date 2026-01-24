@@ -10,7 +10,7 @@ const {
 } = require('../controllers/patientController');
 const { addReview, getClinicReviews } = require('../controllers/reviewController');
 const verifyToken = require('../middleware/authMiddleware');
-const checkRole = require('../middleware/roleMiddleware');
+const { checkRole } = require('../middleware/roleMiddleware');
 const { aiRateLimiter } = require('../middleware/rateLimiter');
 
 // Protected Routes

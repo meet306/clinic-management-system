@@ -13,6 +13,8 @@ const getClinicId = async (keycloakId) => {
 };
 
 const { generateClinicInsight } = require('../services/aiService');
+const { getOrSetCache, invalidateCache } = require('../utils/cache');
+const { getClinicDashboardStats } = require('../services/statsService');
 
 // @desc    Get all patients for the logged-in clinic with Pagination, Search
 // @route   GET /api/clinic/patients
@@ -134,6 +136,11 @@ const createPatient = async (req, res) => {
             clinics: [clinicId] // Associate with this clinic
         });
 
+        // 6. Invalidate Stats Cache
+        await invalidateCache(`stats:${clinicId}`);
+        await invalidateCache('admin:stats');
+
+
         res.status(201).json(patient);
     } catch (error) {
         console.error("Error creating patient:", error);
@@ -208,6 +215,11 @@ const addVisit = async (req, res) => {
         // Patients will pay online via the Patient Dashboard
         // When they pay, the payment will be recorded and visit status updated
 
+        // 4. Invalidate Stats Cache
+        await invalidateCache(`stats:${clinicId}`);
+        await invalidateCache('admin:stats');
+        await invalidateCache(`patient:records:${patientId}`);
+
         res.status(201).json(visit);
     } catch (error) {
         res.status(500).json({ message: error.message });
@@ -279,63 +291,12 @@ const getClinicStats = async (req, res) => {
         const clinicId = await getClinicId(req.user.sub);
         if (!clinicId) return res.status(404).json({ message: 'Clinic not found' });
 
-        const totalPatients = await Patient.countDocuments({ clinics: clinicId });
-        const totalVisits = await Visit.countDocuments({ clinic: clinicId });
-        const totalAppointments = await Appointment.countDocuments({ clinic: clinicId });
-
-        // 1. Visit Trends (Last 7 Days)
-        const sevenDaysAgo = new Date();
-        sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7);
-
-        const visitsByDay = await Visit.aggregate([
-            { $match: { clinic: clinicId, date: { $gte: sevenDaysAgo } } },
-            { $group: { _id: { $dateToString: { format: "%Y-%m-%d", date: "$date" } }, count: { $sum: 1 } } },
-            { $sort: { "_id": 1 } }
-        ]);
-
-        // 2. Revenue Analytics (Total & Monthly Trend)
-        // Calculate total revenue from ALL PAYMENTS (Appointments + Visits)
-        const revenueStats = await Payment.aggregate([
-            { $match: { clinic: clinicId, status: { $in: ['captured', 'paid'] } } },
-            { $group: { _id: null, total: { $sum: "$amount" } } }
-        ]);
-        const totalRevenue = revenueStats.length > 0 ? revenueStats[0].total : 0;
-
-        // Daily Revenue Trend (Last 7 Days)
-        const revenueByDay = await Payment.aggregate([
-            { $match: { clinic: clinicId, status: { $in: ['captured', 'paid'] }, date: { $gte: sevenDaysAgo } } },
-            { $group: { _id: { $dateToString: { format: "%Y-%m-%d", date: "$date" } }, amount: { $sum: "$amount" } } },
-            { $sort: { "_id": 1 } }
-        ]);
-
-        // 3. Status Distributions
-        const appointmentStatus = await Appointment.aggregate([
-            { $match: { clinic: clinicId } },
-            { $group: { _id: "$status", count: { $sum: 1 } } }
-        ]);
-
-        const paymentStatus = await Appointment.aggregate([
-            { $match: { clinic: clinicId } },
-            { $group: { _id: "$paymentStatus", count: { $sum: 1 } } }
-        ]);
-
-        // Transform distributions to cleaner objects
-        const formatStatus = (arr) => arr.reduce((acc, curr) => {
-            acc[curr._id] = curr.count;
-            return acc;
-        }, {});
-
-        res.json({
-            clinicId,
-            totalPatients,
-            totalVisits,
-            totalAppointments,
-            totalRevenue,
-            visitsByDay,
-            revenueByDay,
-            appointmentStatus: formatStatus(appointmentStatus),
-            paymentStatus: formatStatus(paymentStatus)
+        const cacheKey = `stats:${clinicId}`;
+        const stats = await getOrSetCache(cacheKey, async () => {
+            return await getClinicDashboardStats(clinicId);
         });
+
+        res.json(stats);
     } catch (error) {
         console.error("Stats Error:", error);
         res.status(500).json({ message: error.message });
@@ -398,6 +359,11 @@ const deletePatient = async (req, res) => {
         } else {
             await patient.save();
         }
+
+        // 3. Invalidate Stats Cache
+        await invalidateCache(`stats:${clinicId}`);
+        await invalidateCache('admin:stats');
+        await invalidateCache(`patient:records:${req.params.id}`);
 
         res.json({ message: 'Patient record and medical history unlinked successfully' });
     } catch (error) {
@@ -467,6 +433,11 @@ const seedPatient = async (req, res) => {
             gender: gender.charAt(0).toUpperCase() + gender.slice(1), // Capitalize
             clinics: [clinicId]
         });
+
+        // 6. Invalidate Stats Cache
+        await invalidateCache(`stats:${clinicId}`);
+        await invalidateCache('admin:stats');
+
 
         res.status(201).json(patient);
     } catch (error) {
@@ -565,6 +536,11 @@ const deleteVisit = async (req, res) => {
 
         // Delete the visit
         await visit.deleteOne();
+
+        // 6. Invalidate Stats Cache
+        await invalidateCache(`stats:${clinicId}`);
+        await invalidateCache('admin:stats');
+        await invalidateCache(`patient:records:${visit.patient}`);
 
         res.json({ message: 'Medical record deleted successfully' });
     } catch (error) {

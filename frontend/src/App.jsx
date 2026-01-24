@@ -40,7 +40,7 @@ function App() {
             <Route path="/admin" element={<AdminDashboard />} />
           </Route>
 
-          <Route element={<RequireAuth roles={['clinic']} />}>
+          <Route element={<RequireAuth roles={['clinic', 'doctor', 'nurse', 'receptionist', 'lab-manager']} />}>
             <Route path="/clinic" element={<ClinicDashboard />} />
             {/* Added /lab-manager route for clinic */}
             <Route path="/lab-manager" element={<ClinicDashboard />} />

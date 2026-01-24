@@ -1,5 +1,6 @@
 import { createContext, useContext, useState, useEffect } from 'react';
 import keycloak from '../keycloak';
+import api from '../api/axios';
 
 const AuthContext = createContext();
 
@@ -21,19 +22,38 @@ export const AuthProvider = ({ children }) => {
                 setIsAuthenticated(authenticated);
                 if (authenticated) {
                     setToken(keycloak.token);
-                    // Auto-assign 'clinic' role for seeded test users if missing
-                    const currentRoles = keycloak.realmAccess?.roles || [];
-                    if (keycloak.tokenParsed?.email?.startsWith('clinic_fake') && !currentRoles.includes('clinic')) {
-                        currentRoles.push('clinic');
-                    }
 
-                    setUser({
-                        name: keycloak.tokenParsed?.name,
-                        email: keycloak.tokenParsed?.email,
-                        username: keycloak.tokenParsed?.preferred_username,
-                        sub: keycloak.tokenParsed?.sub,
-                        roles: currentRoles
-                    });
+                    // 1. Initial roles from Keycloak
+                    const currentRoles = [...(keycloak.realmAccess?.roles || [])];
+
+                    // 2. Fetch database-derived role (Staff, Clinic, Patient)
+                    // We import 'api' here inside to avoid circular deps if any but let's check top-level imports
+                    try {
+                        const { data } = await api.get('/auth/me');
+                        if (data.role && !currentRoles.includes(data.role)) {
+                            currentRoles.push(data.role);
+                        }
+                        // Also merge clinical/patient profile data if needed
+                        setUser({
+                            name: keycloak.tokenParsed?.name,
+                            email: keycloak.tokenParsed?.email,
+                            username: keycloak.tokenParsed?.preferred_username,
+                            sub: keycloak.tokenParsed?.sub,
+                            roles: currentRoles,
+                            dbProfile: data.profile,
+                            dbType: data.type
+                        });
+                    } catch (err) {
+                        console.error("DB Profile fetch failed", err);
+                        // Fallback to Keycloak roles
+                        setUser({
+                            name: keycloak.tokenParsed?.name,
+                            email: keycloak.tokenParsed?.email,
+                            username: keycloak.tokenParsed?.preferred_username,
+                            sub: keycloak.tokenParsed?.sub,
+                            roles: currentRoles
+                        });
+                    }
                 }
             } catch (error) {
                 console.error("Keycloak initialization failed", error);

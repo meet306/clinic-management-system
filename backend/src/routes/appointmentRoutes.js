@@ -9,15 +9,22 @@ const {
     rejectAppointment
 } = require('../controllers/appointmentController');
 const verifyToken = require('../middleware/authMiddleware');
+const { checkPermission } = require('../middleware/roleMiddleware');
+const { PERMISSIONS } = require('../config/permissions');
 
 router.use(verifyToken);
 
+// Public/Patient Discovery (Logged in users)
 router.get('/clinics', getClinicsForDiscovery);
 router.get('/slots', getAvailableSlots);
-router.post('/book', bookAppointment);
+
+// Patient specific
+router.post('/book', bookAppointment); // Anyone can likely book if logged in? Or specific role? Assuming Patient/Staff
 router.get('/my', getPatientAppointments);
-router.put('/:id/cancel', cancelAppointment);
-router.put('/:id/reject', rejectAppointment);
-router.put('/:id/reschedule', require('../controllers/appointmentController').rescheduleAppointment);
+
+// Clinic Management Actions
+router.put('/:id/cancel', checkPermission(PERMISSIONS.APPOINTMENT_CANCEL), cancelAppointment);
+router.put('/:id/reject', checkPermission(PERMISSIONS.APPOINTMENT_MANAGE), rejectAppointment);
+router.put('/:id/reschedule', checkPermission(PERMISSIONS.APPOINTMENT_MANAGE), require('../controllers/appointmentController').rescheduleAppointment);
 
 module.exports = router;

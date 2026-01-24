@@ -1,6 +1,7 @@
 const Patient = require('../models/Patient');
 const Visit = require('../models/Visit');
 const { generatePatientHealthInsight, chatWithPatientAI } = require('../services/aiService');
+const { getOrSetCache, invalidateCache } = require('../utils/cache');
 
 // @desc    Get patient profile
 // @route   GET /api/patient/profile
@@ -44,6 +45,30 @@ const getRecords = async (req, res) => {
         }
 
         const total = await Visit.countDocuments(query);
+
+        // Cache the first page if no search
+        const isDefaultView = page === 1 && !search && sortOrder === -1;
+
+        if (isDefaultView) {
+            const cachedData = await getOrSetCache(`patient:records:${patient._id}`, async () => {
+                const visits = await Visit.find(query)
+                    .populate('clinic', 'name address')
+                    .populate('prescriptions')
+                    .sort({ date: sortOrder })
+                    .skip(skip)
+                    .limit(limit);
+
+                return {
+                    data: visits,
+                    pagination: {
+                        total,
+                        page,
+                        pages: Math.ceil(total / limit)
+                    }
+                };
+            }, 600);
+            return res.json(cachedData);
+        }
 
         const visits = await Visit.find(query)
             .populate('clinic', 'name address')
@@ -98,6 +123,13 @@ const payVisit = async (req, res) => {
 
         visit.paymentStatus = 'paid';
         await visit.save();
+
+        // Invalidate Patient Records Cache
+        await invalidateCache(`patient:records:${patient._id}`);
+        // Invalidate Admin Stats (Revenue changed)
+        await invalidateCache('admin:stats');
+        // Invalidate Clinic Stats (Revenue changed)
+        await invalidateCache(`clinic:stats:${visit.clinic}`);
 
         // --- EMAIL NOTIFICATION WITH ATTACHMENTS ---
         try {

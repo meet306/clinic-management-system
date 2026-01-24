@@ -11,6 +11,7 @@ import toast from 'react-hot-toast';
 import './ClinicDashboard.css';
 import Inventory from './Clinic/Inventory';
 import LabManager from '../components/LabManager';
+import StaffManagement from './Clinic/StaffManagement';
 
 import { useAuth } from '../auth/AuthContext';
 import { useNavigate } from 'react-router-dom';
@@ -410,6 +411,12 @@ const ClinicDashboard = () => {
                         <ClipboardList size={18} /> Lab Management
                     </button>
                     <button
+                        onClick={() => { setViewMode('staff'); setSelectedPatient(null); }}
+                        className={`sidebar-nav-btn ${viewMode === 'staff' ? 'active' : ''}`}
+                    >
+                        <Users size={18} /> Staff & Roster
+                    </button>
+                    <button
                         onClick={() => navigate('/chat')}
                         className={`sidebar-nav-btn`}
                     >
@@ -497,6 +504,7 @@ const ClinicDashboard = () => {
             <main className="clinic-main">
                 {viewMode === 'inventory' && <Inventory />}
                 {viewMode === 'lab' && <LabManager />}
+                {viewMode === 'staff' && <StaffManagement />}
                 {viewMode === 'overview' && (
                     <>
                         <h1 className="page-title">Clinic Analytics</h1>

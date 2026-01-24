@@ -10,7 +10,7 @@ const {
     getClinicHistory,
 } = require('../controllers/adminController');
 const verifyToken = require('../middleware/authMiddleware');
-const checkRole = require('../middleware/roleMiddleware');
+const { checkRole } = require('../middleware/roleMiddleware');
 
 // All routes here require Authentication and 'admin' role
 router.use(verifyToken);

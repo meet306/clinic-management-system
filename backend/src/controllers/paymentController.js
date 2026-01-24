@@ -6,6 +6,7 @@ const Appointment = require('../models/Appointment');
 const TestReport = require('../models/TestReport');
 
 const { generatePdfBuffer } = require('../utils/pdfGenerator');
+const { invalidateCache } = require('../utils/cache');
 
 // ... imports
 
@@ -120,6 +121,11 @@ const verifyPayment = async (req, res) => {
                 if (payment.visit) await Visit.findByIdAndUpdate(payment.visit, { paymentStatus: 'paid' });
                 if (payment.appointment) await Appointment.findByIdAndUpdate(payment.appointment, { paymentStatus: 'paid', status: 'confirmed' });
                 if (payment.report) await TestReport.findByIdAndUpdate(payment.report, { paymentStatus: 'Paid' });
+
+                // Invalidate Stats Caches
+                await invalidateCache(`stats:${payment.clinic}`);
+                await invalidateCache('admin:stats');
+
             }
 
             res.json({ message: 'Payment verified successfully', success: true });

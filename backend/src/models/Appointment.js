@@ -57,6 +57,14 @@ const appointmentSchema = new mongoose.Schema({
     },
     paymentId: {
         type: String // Razorpay payment ID
+    },
+    reminderSent: {
+        type: Boolean,
+        default: false
+    },
+    shortTermReminderSent: {
+        type: Boolean,
+        default: false
     }
 });
 

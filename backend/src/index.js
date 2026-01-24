@@ -9,12 +9,20 @@ dotenv.config();
 // Connect to Database
 connectDB();
 
+// Connect to Redis
+const { connectRedis } = require('./config/redis');
+connectRedis();
+
 const app = express();
 const server = http.createServer(app); // Create HTTP server for Socket.io
 const { initSocket } = require('./socket');
 
 // Initialize Socket.io
 initSocket(server);
+
+// Initialize Background Jobs
+const { initCronJobs } = require('./services/cronService');
+initCronJobs();
 
 // Middleware
 app.use(cors());
@@ -23,8 +31,10 @@ app.use(express.json());
 // Routes
 // Routes
 // Routes
+app.use('/api/auth', require('./routes/authRoutes'));
 app.use('/api/admin', require('./routes/adminRoutes'));
 app.use('/api/clinic', require('./routes/clinicRoutes'));
+app.use('/api/clinic/staff', require('./routes/staffRoutes'));
 app.use('/api/patient', require('./routes/patientRoutes'));
 app.use('/api/appointments', require('./routes/appointmentRoutes'));
 app.use('/api/inventory', require('./routes/inventoryRoutes'));

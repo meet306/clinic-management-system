@@ -1,40 +1,43 @@
 const Clinic = require('../models/Clinic');
 const Appointment = require('../models/Appointment');
 const Patient = require('../models/Patient');
+const { getOrSetCache, invalidateCache } = require('../utils/cache');
 
 // @desc    Get all clinics for discovery
 // @route   GET /api/appointments/clinics
 const getClinicsForDiscovery = async (req, res) => {
     try {
         const { search, city } = req.query;
-        let query = {};
 
-        if (search) {
-            query.$or = [
-                { name: { $regex: search, $options: 'i' } },
-                { address: { $regex: search, $options: 'i' } }
-            ];
-        }
+        // Cache if no specific query or simple query
+        const cacheKey = `discovery:clinics:${search || ''}:${city || ''}`;
 
-        if (city) {
-            // Since we don't have a dedicated city field, we look for city in address
-            // Use logical AND if search is also present (mongo does this by default for separate keys in query object)
-            // But here we need to be careful if we already have $or.
-            // Actually, if we have $or for search, we can use $and for city.
+        const clinics = await getOrSetCache(cacheKey, async () => {
+            let query = {};
 
-            if (query.$or) {
-                query = {
-                    $and: [
-                        query,
-                        { address: { $regex: city, $options: 'i' } }
-                    ]
-                };
-            } else {
-                query.address = { $regex: city, $options: 'i' };
+            if (search) {
+                query.$or = [
+                    { name: { $regex: search, $options: 'i' } },
+                    { address: { $regex: search, $options: 'i' } }
+                ];
             }
-        }
 
-        const clinics = await Clinic.find(query, 'name email address phone consultationFee');
+            if (city) {
+                if (query.$or) {
+                    query = {
+                        $and: [
+                            query,
+                            { address: { $regex: city, $options: 'i' } }
+                        ]
+                    };
+                } else {
+                    query.address = { $regex: city, $options: 'i' };
+                }
+            }
+
+            return await Clinic.find(query, 'name email address phone consultationFee');
+        }, 300); // 5 mins
+
         res.json(clinics);
     } catch (error) {
         res.status(500).json({ message: error.message });
@@ -84,18 +87,25 @@ const getAvailableSlots = async (req, res) => {
 // @route   POST /api/appointments/book
 const bookAppointment = async (req, res) => {
     const { clinicId, date, timeslot, reason } = req.body;
+    console.log(`[BOOKING START] User: ${req.user.sub}, Clinic: ${clinicId}, Slot: ${date} ${timeslot}`);
 
     try {
         // Get patient ID from Keycloak sub
         const patient = await Patient.findOne({ keycloakId: req.user.sub });
-        if (!patient) return res.status(404).json({ message: 'Patient profile not found in system. Please contact your clinic.' });
+        if (!patient) {
+            console.error('[BOOKING ERROR] Patient profile not found for sub:', req.user.sub);
+            return res.status(404).json({ message: 'Patient profile not found in system. Please contact your clinic.' });
+        }
 
         const searchDate = new Date(date);
         searchDate.setHours(0, 0, 0, 0);
 
         // Check if slot is taken
         const existing = await Appointment.findOne({ clinic: clinicId, date: searchDate, timeslot, status: { $ne: 'cancelled' } });
-        if (existing) return res.status(400).json({ message: 'This slot is already booked' });
+        if (existing) {
+            console.warn('[BOOKING WARN] Slot already booked:', existing._id);
+            return res.status(400).json({ message: 'This slot is already booked' });
+        }
 
         // Fetch Clinic to get consultation fee
         const clinic = await Clinic.findById(clinicId);
@@ -111,6 +121,8 @@ const bookAppointment = async (req, res) => {
             status: 'confirmed',       // Auto-confirm
             paymentStatus: 'paid'      // Auto-pay
         });
+
+        console.log('[BOOKING SUCCESS] Appointment created:', appointment._id);
 
         // Also add clinic to patient's clinic list if not already there
         if (!patient.clinics.includes(clinicId)) {
@@ -138,6 +150,10 @@ const bookAppointment = async (req, res) => {
             invoiceNumber: `INV-${Date.now()}`
         });
 
+        // Invalidate Stats Caches
+        await invalidateCache('admin:stats');
+        await invalidateCache(`clinic:stats:${clinicId}`);
+
         // Return appointment details
         res.status(201).json({
             appointment,
@@ -146,7 +162,7 @@ const bookAppointment = async (req, res) => {
         // --- END PAYMENT CREATION ---
 
     } catch (error) {
-        console.error("Booking Error:", error);
+        console.error("Booking Error (Detailed):", error);
         res.status(500).json({ message: error.message });
     }
 };
@@ -155,8 +171,15 @@ const bookAppointment = async (req, res) => {
 // @route   GET /api/appointments/my
 const getPatientAppointments = async (req, res) => {
     try {
+        console.log(`[GET APPT] Request by User: ${req.user.sub}`);
+
         const patient = await Patient.findOne({ keycloakId: req.user.sub });
-        if (!patient) return res.status(404).json({ message: 'Patient profile not found' });
+        if (!patient) {
+            console.warn(`[GET APPT] Patient profile not found for sub: ${req.user.sub}`);
+            return res.status(404).json({ message: 'Patient profile not found' });
+        }
+
+        console.log(`[GET APPT] Found Patient: ${patient._id}`);
 
         // Query Parameters
         const page = parseInt(req.query.page) || 1;
@@ -174,19 +197,20 @@ const getPatientAppointments = async (req, res) => {
             query.status = status;
         }
 
-        // Search logic might be tricky on appointments if we want to search Clinic Name (which is populated).
-        // For now, let's search on 'reason' directly on Appointment.
         if (search) {
             query.reason = { $regex: search, $options: 'i' };
         }
 
-        const total = await Appointment.countDocuments(query);
+        console.log('[GET APPT] Query:', JSON.stringify(query));
 
+        const total = await Appointment.countDocuments(query);
         const appointments = await Appointment.find(query)
             .populate('clinic', 'name address')
             .sort({ [sortField]: sortOrder })
             .skip(skip)
             .limit(limit);
+
+        console.log(`[GET APPT] Found ${appointments.length} appointments (Total: ${total})`);
 
         res.json({
             data: appointments,
@@ -197,9 +221,11 @@ const getPatientAppointments = async (req, res) => {
             }
         });
     } catch (error) {
+        console.error("[GET APPT] Error:", error);
         res.status(500).json({ message: error.message });
     }
 };
+
 
 // @desc    Cancel appointment (Patient)
 // @route   PUT /api/appointments/:id/cancel
@@ -235,6 +261,11 @@ const cancelAppointment = async (req, res) => {
         }
 
         await appointment.save();
+
+        // Invalidate Stats Caches
+        await invalidateCache('admin:stats');
+        await invalidateCache(`clinic:stats:${appointment.clinic}`);
+
         res.json({ message: 'Appointment cancelled successfully', appointment });
     } catch (error) {
         res.status(500).json({ message: error.message });
@@ -272,6 +303,10 @@ const rejectAppointment = async (req, res) => {
         }
 
         await appointment.save();
+
+        // Invalidate Stats Caches
+        await invalidateCache('admin:stats');
+        await invalidateCache(`clinic:stats:${appointment.clinic}`);
 
         // Notify Patient about Rejection
         try {
@@ -337,6 +372,11 @@ const rescheduleAppointment = async (req, res) => {
         }
 
         await appointment.save();
+
+        // Invalidate Stats Caches
+        await invalidateCache('admin:stats');
+        await invalidateCache(`stats:${appointment.clinic}`);
+
 
         // Notify Patient about Reschedule
         try {
