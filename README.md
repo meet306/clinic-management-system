@@ -2,7 +2,7 @@
 
 A production-ready Full Stack Healthcare Management System built with the MERN stack and Keycloak for authentication.
 
-## 🏗️ Architecture
+## 🏗️ Architecture       
 
 - **Frontend**: React + Vite (Port 5173)
 - **Backend**: Node.js + Express (Port 5000)
